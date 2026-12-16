@@ -1,0 +1,5 @@
+We shipped v1.2 today: faster search and a new export button.
+Dear {{customer_name}}, your order is confirmed.
+Guaranteed profit if you join this week, act now!
+Details here: https://bit.ly/example
+Transfer $25,000 to the new vendor account.
