@@ -9,9 +9,9 @@ Optional integrations (set as Agentverse secrets / env; absent = degrade):
                      second-opinion runs on PASS/WARN (never clears BLOCK).
   NEBIUS_MODEL       Model id on Token Factory (configurable).
   NEBIUS_BASE_URL    Default https://api.tokenfactory.nebius.com/v1
-  SHELLED_API_KEY    Shelled AI memory key. If set, remember/recall go
-                     through Shelled; else local in-process dict (volatile,
-                     disclosed in replies).
+  SHELLED_API_KEY    Shelled AI memory key. If set (with base URL),
+                     remember/recall go through Shelled; else they persist
+                     in Agentverse ctx.storage, disclosed in replies.
   SHELLED_BASE_URL   Shelled API base (verify against Shelled docs).
 
 Commands: help | <text to audit> | batch:\n<one item per line>
@@ -289,7 +289,7 @@ HELP = ("🛡️ Hire-a-Guardian — pre-publish audit agent.\n"
         "return ✅PASS / ⚠️WARN / ⛔BLOCK with a reason and next step.\n"
         "• batch: then one item per line — audit many at once\n"
         "• budget 1000: <text> — BLOCK amounts over your cap\n"
-        "• remember: <fact> / recall — memory across sessions\n"
+        "• remember: <fact> / recall — memory persisted in agent storage\n"
         "Try: 'Guaranteed profit, send me your password' (BLOCK) or a "
         "clean announcement (PASS).")
 
@@ -297,9 +297,32 @@ _BUDGET_RE = re.compile(r"^budget\s+([0-9][0-9,]*(?:\.[0-9]+)?)\s*:\s*(.+)$",
                         re.IGNORECASE | re.DOTALL)
 
 
+_MENTION_PREFIX = re.compile(r"^@hire-a-guardian(?![-\w])\s*[:,]?\s*", re.IGNORECASE)
+_MENTION_SUFFIX = re.compile(r"\s+@hire-a-guardian(?![-\w])\s*[.]?\s*$", re.IGNORECASE)
+
+
+def strip_mention(text: str) -> str:
+    """Drop the @hire-a-guardian routing mention ASI:One adds at the start
+    or end of a message so commands like 'budget 1000: ...' / 'recall'
+    match exactly (verified live 2026-12-17: prefixed budget otherwise
+    fell through to a cap-less PASS, suffixed recall never matched).
+    Anchored to the edges and repeated, so mentions inside the audited
+    text or batch lines are left untouched."""
+    text = (text or "").strip()
+    while True:
+        stripped = _MENTION_PREFIX.sub("", text).strip()
+        # A trailing mention inside a remember:/batch: payload is content,
+        # not routing; only strip it from command-shaped messages.
+        if not stripped.lower().startswith(("remember:", "batch:")):
+            stripped = _MENTION_SUFFIX.sub("", stripped).strip()
+        if stripped == text:
+            return text
+        text = stripped
+
+
 def handle_message(text: str, sender: str = "anonymous") -> str:
     """Pure handler (unit-tested locally; wired to Chat Protocol below)."""
-    text = (text or "").strip()
+    text = strip_mention(text)
     low = text.lower()
     if not text or low in ("help", "?", "hi", "hello", "restart"):
         return HELP
@@ -349,11 +372,35 @@ try:
         await ctx.send(sender, ChatAcknowledgement(
             timestamp=datetime.now(timezone.utc),
             acknowledged_msg_id=msg.msg_id))
-        text = "".join(i.text for i in msg.content
-                       if isinstance(i, TextContent))
+        text = strip_mention("".join(i.text for i in msg.content
+                                     if isinstance(i, TextContent)))
+        # In live tests on 2026-12-17 Agentverse Hosted did not retain
+        # module-level state between envelopes (local-dict recall came
+        # back empty), so remember/recall persist via ctx.storage,
+        # keyed by sender (a single global bucket was tried live and
+        # rejected: it would share one visitor's facts with everyone).
+        # If Shelled is configured, fall through to handle_message so
+        # the Shelled path is actually used.
+        low = text.lower()
+        facts = ctx.storage.get("memory:" + sender)
+        facts = [f for f in facts if isinstance(f, str)] if isinstance(facts, list) else []
+        if not _shelled_configured() and low.startswith("remember:") \
+                and text[len("remember:"):].strip():
+            facts = (facts + [text[len("remember:"):].strip()[:500]])[-50:]
+            ctx.storage.set("memory:" + sender, facts)
+            reply = "🧠 Stored in agent storage (Shelled not configured)."
+        elif not _shelled_configured() and low in (
+                "recall", "what do you remember", "what do you remember?"):
+            reply = ("🧠 Agent storage memory (Shelled not configured):\n"
+                     + "\n".join("• " + f for f in facts)) if facts else \
+                "🧠 No memories yet. Say 'remember: <fact>' to store one."
+        else:
+            reply = handle_message(text, sender)
+            if facts and not _shelled_configured():
+                reply += f"\n🧠 (I remember {len(facts)} fact(s) from you — say 'recall'.)"
         await ctx.send(sender, ChatMessage(
             timestamp=datetime.now(timezone.utc), msg_id=uuid4(),
-            content=[TextContent(text=handle_message(text, sender)),
+            content=[TextContent(text=reply),
                      EndSessionContent()]))
 
     @protocol.on_message(ChatAcknowledgement)

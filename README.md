@@ -14,7 +14,7 @@ Every verdict is exactly four keys — `verdict` (`PASS`/`WARN`/`BLOCK`),
 can consume it programmatically.
 
 Built for **Merry Shipmas** (Main: fetch.ai · Power-Ups: Nebius, Shelled AI).
-Target surface: an ASI:One-discoverable agent on Agentverse; the same core
+Target surface: an Agentverse hosted agent reachable via ASI:One direct link (Marketplace discovery not yet verified); the same core
 runs standalone as a CLI/library with **zero dependencies** (Python ≥3.10
 stdlib only).
 
@@ -94,6 +94,6 @@ from `AGENT_SEED_PHRASE` env only.
 - Nebius: env-gated Token Factory second-opinion layer in code
   (`NEBIUS_API_KEY`); no verified live call yet (billing/card wall) —
   rule layer runs standalone at zero cost meanwhile
-- Shelled: **not claimed as integrated** — remember/recall use a disclosed
-  volatile in-process store; the env-gated adapter is an unverified
-  placeholder pending Shelled's official flow
+- Shelled: **not claimed as integrated** — remember/recall persist via
+  Agentverse ctx.storage (per-sender); the env-gated Shelled adapter is an
+  unverified placeholder pending Shelled's official flow
